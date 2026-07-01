@@ -1,0 +1,32 @@
+name: health
+
+# 단지노트 API(Fastify/MariaDB via Tailscale Funnel) 외부 헬스 모니터.
+# 실패 시 워크플로가 실패 → GitHub이 repo 소유자에게 이메일 알림.
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # 10분마다 (public repo = 무료 무제한)
+  workflow_dispatch: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: /health (프로세스 살아있나)
+        run: |
+          set -e
+          code=$(curl -s -o body.txt -w "%{http_code}" --max-time 20 https://danjinote-api.taile2a89c.ts.net/health)
+          echo "health HTTP $code"; cat body.txt; echo
+          test "$code" = "200"
+          grep -q '"ok":true' body.txt
+
+      - name: /api/complexes/nearby (DB 읽기 정상인가)
+        run: |
+          set -e
+          code=$(curl -s -o n.json -w "%{http_code}" --max-time 30 \
+            "https://danjinote-api.taile2a89c.ts.net/api/complexes/nearby?lat=37.4995&lng=127.1626&radiusM=1000")
+          echo "nearby HTTP $code"
+          test "$code" = "200"
+          # 단지가 실제로 반환되는지(빈 배열/에러 감지)
+          n=$(python3 -c "import json,sys;print(len(json.load(open('n.json'))))")
+          echo "nearby 단지수: $n"
+          test "$n" -gt 0
